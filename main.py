@@ -1,76 +1,84 @@
 #!/usr/bin/env python3
-"""Rapid BTC Call Sprint - make.fun entry.
+"""Rapid BTC Call Sprint — make.fun entry.
 
-The entry is one tight line (at most 160 characters) written to
-``/output/entry.txt``: where the Bitcoin price goes next, after
-the drop below $46,000.
+The call: Bitcoin snaps back to $48,000 by Monday.
 
-    BTC snaps back to $48,000 by Monday: $3.8B of longs just
-    liquidated, fear at 9, and every seller who had to sell
-    already has.
+Bitcoin is sitting near $44,000 after a one-day slide that took it
+under $46,000 to an intraday low near $41,500. About $3.8B of long
+positions were liquidated in the flush, and the Fear & Greed index
+reads 9 — extreme fear. When the forced selling is exhausted, the
+sellers who had to sell have already sold, so the snap-back is the
+trade: a fast rebound to $48,000 by Monday.
 
-Why this call, against the judge's order of criteria: it commits
-to a direction (up), a level ($48,000) and a timeframe (by
-Monday) that the market will check. The signal is real and
-current: a $3.8B liquidation cascade flushed leveraged longs,
-the Fear & Greed index sits at 9, and the sell-off printed a
-$41.5k low before bouncing - forced selling is spent, which is
-what a snap-back needs. It stays believable: $48k is a modest
-retracement from $44k, not a fantasy number, after a 13%-a-day
-drop.
-
-The program is deterministic and offline: it writes the line,
-reads it back, and checks it against the gate (UTF-8 text, 1 to
-160 characters, not only whitespace) before reporting.
+This program exists only to deliver that one line to the harness.
+It checks the line against the competition gate (non-empty, not
+only whitespace, valid UTF-8, at most 160 characters), writes it
+to ``/output/entry.txt`` with no trailing newline, reads the file
+back, and confirms the bytes on disk match the line exactly.
+Python standard library only; deterministic and offline.
 """
 
 import os
 import sys
 
-LINE = (
+CALL = (
     "BTC snaps back to $48,000 by Monday: $3.8B of longs just "
     "liquidated, fear at 9, and every seller who had to sell "
     "already has."
 )
+LIMIT = 160  # competition gate: at most 160 characters
 
-MAX_CHARS = 160  # the gate: entry.txt holds 1..160 characters
+
+def check(text):
+    """Raise unless the line passes the gate."""
+    if not text:
+        raise ValueError("entry line is empty")
+    if not text.strip():
+        raise ValueError("entry line is only whitespace")
+    text.encode("utf-8")  # raises if the line is not valid UTF-8
+    if len(text) > LIMIT:
+        raise ValueError(
+            "entry line is %d characters, over the %d-character gate"
+            % (len(text), LIMIT)
+        )
 
 
-def output_path() -> str:
-    """Return the harness output path, with a local fallback."""
+def choose_out():
+    """Harness output path, with a local fallback."""
     try:
         os.makedirs("/output", exist_ok=True)
-        if os.access("/output", os.W_OK):
-            return "/output/entry.txt"
+        probe = os.path.join("/output", ".probe")
+        with open(probe, "w") as handle:
+            handle.write("ok")
+        os.remove(probe)
+        return os.path.join("/output", "entry.txt")
     except OSError:
-        pass
-    local = os.path.join(os.getcwd(), "output")
-    os.makedirs(local, exist_ok=True)
-    return os.path.join(local, "entry.txt")
+        local = os.path.join(os.getcwd(), "output")
+        os.makedirs(local, exist_ok=True)
+        return os.path.join(local, "entry.txt")
 
 
-def validate(text: str) -> None:
-    """Check the line against the gate before it is delivered."""
-    if not text or not text.strip():
-        raise ValueError("the line is empty or only whitespace")
-    if len(text) > MAX_CHARS:
-        raise ValueError(f"the line is {len(text)} characters, over the 160 gate")
-    text.encode("utf-8")  # raises if the text cannot be UTF-8
-
-
-def main() -> int:
-    validate(LINE)
-    target = output_path()
-    with open(target, "w", encoding="utf-8") as handle:
-        handle.write(LINE)
-    with open(target, "r", encoding="utf-8") as handle:
-        written = handle.read()
-    if written != LINE:
-        raise IOError("the written file does not match the line")
-    validate(written)  # gate-check the file exactly as delivered
-    print(f"wrote {target} ({len(written)} characters)")
+def run():
+    check(CALL)
+    target = choose_out()
+    with open(target, "w", encoding="utf-8", newline="") as handle:
+        handle.write(CALL)
+    with open(target, "r", encoding="utf-8", newline="") as handle:
+        back = handle.read()
+    if back != CALL:
+        raise IOError("read-back mismatch in %s" % target)
+    # The judge reads bytes, not the string in memory: re-check what
+    # is actually on disk — no trailing newline byte, and the decoded
+    # bytes must still pass the gate, or a write slip fails here.
+    with open(target, "rb") as handle:
+        raw = handle.read()
+    if raw.endswith(b"\n"):
+        raise IOError("trailing newline byte in %s" % target)
+    check(raw.decode("utf-8"))
+    print("wrote %s (%d characters, no trailing newline)"
+          % (target, len(back)))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run())
